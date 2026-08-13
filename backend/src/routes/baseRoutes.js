@@ -8,7 +8,8 @@ import {
   deleteBase,
 } from "../controllers/baseController.js";
 
-import { authenticate, authorize } from "../middleware/authMiddleware.js";
+import { authenticate } from "../middlewares/authMiddleware.js";
+import { authorize } from "../middlewares/rbacMiddleware.js";
 
 const router = express.Router();
 

@@ -2,6 +2,7 @@ import express from "express";
 
 import {
   getDashboardSummary,
+  getDashboardMetrics,
   getAssets,
   getAssetById,
   createAsset,
@@ -9,13 +10,16 @@ import {
   deleteAsset,
 } from "../controllers/assetController.js";
 
-import { authenticate, authorize } from "../middleware/authMiddleware.js";
+import { authenticate } from "../middlewares/authMiddleware.js";
+import { authorize } from "../middlewares/rbacMiddleware.js";
 
 const router = express.Router();
 
 /* Dashboard */
 
 router.get("/dashboard", authenticate, getDashboardSummary);
+
+router.get("/dashboard/metrics", authenticate, getDashboardMetrics);
 
 /* Inventory */
 

@@ -1,11 +1,14 @@
 import jwt from "jsonwebtoken";
 
-const authMiddleware = (req, res, next) => {
+// Verifies the Bearer token and attaches the decoded payload
+// ({ id, username, role, baseId }) to req.user.
+export const authenticate = (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return res.status(401).json({
+        success: false,
         message: "Authentication required",
       });
     }
@@ -21,9 +24,10 @@ const authMiddleware = (req, res, next) => {
     console.error("Authentication error:", error);
 
     return res.status(401).json({
+      success: false,
       message: "Invalid or expired token",
     });
   }
 };
 
-export default authMiddleware;
+export default authenticate;
