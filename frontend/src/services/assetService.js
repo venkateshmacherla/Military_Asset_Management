@@ -23,7 +23,12 @@ export const getAssetDashboard = async () => {
   return response.data;
 };
 
-// Create asset
+// Get dashboard metrics (Opening/Net Movement/Closing Balance, with filters)
+export const getDashboardMetrics = async (params = {}) => {
+  const response = await api.get("/assets/dashboard/metrics", { params });
+
+  return response.data;
+};
 export const createAsset = async (assetData) => {
   const response = await api.post("/assets", assetData);
 

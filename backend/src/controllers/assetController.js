@@ -1,5 +1,109 @@
 import pool from "../config/db.js";
 
+/* GET DASHBOARD METRICS — Opening/Net Movement/Closing Balance
+   This is the core calculation from the assignment spec:
+     Closing Balance = Opening Balance + Net Movement - Assigned - Expended
+     Net Movement    = Purchases + Transfers In - Transfers Out
+   Supports optional filters: baseId, equipmentTypeId, startDate, endDate.
+   "Opening Balance" = everything that happened strictly before startDate.
+   If no startDate is given, opening balance is 0 and the "range" is
+   everything up to endDate (defaults to now). */
+
+export const getDashboardMetrics = async (req, res) => {
+  try {
+    const { baseId, equipmentTypeId, startDate, endDate } = req.query;
+
+    const baseFilter = baseId ? Number(baseId) : null;
+    const equipmentFilter = equipmentTypeId ? Number(equipmentTypeId) : null;
+    const start = startDate || null;
+    const end = endDate || null;
+
+    const sumBefore = async (table, dateCol, baseCol) => {
+      const result = await pool.query(
+        `
+        SELECT COALESCE(SUM(quantity), 0)::int AS total
+        FROM ${table}
+        WHERE
+          ($1::int IS NULL OR ${baseCol} = $1)
+          AND ($2::int IS NULL OR equipment_type_id = $2)
+          AND ($3::timestamp IS NULL OR ${dateCol} < $3::timestamp)
+        `,
+        [baseFilter, equipmentFilter, start],
+      );
+      return result.rows[0].total;
+    };
+
+    const sumInRange = async (table, dateCol, baseCol) => {
+      const result = await pool.query(
+        `
+        SELECT COALESCE(SUM(quantity), 0)::int AS total
+        FROM ${table}
+        WHERE
+          ($1::int IS NULL OR ${baseCol} = $1)
+          AND ($2::int IS NULL OR equipment_type_id = $2)
+          AND ($3::timestamp IS NULL OR ${dateCol} >= $3::timestamp)
+          AND ($4::timestamp IS NULL OR ${dateCol} <= $4::timestamp)
+        `,
+        [baseFilter, equipmentFilter, start, end],
+      );
+      return result.rows[0].total;
+    };
+
+    // --- Opening balance: everything strictly before startDate ---
+    const [
+      openPurchases,
+      openTransfersIn,
+      openTransfersOut,
+      openAssigned,
+      openExpended,
+    ] = await Promise.all([
+      sumBefore("purchases", "purchase_date", "base_id"),
+      sumBefore("transfers", "\"timestamp\"", "destination_base_id"),
+      sumBefore("transfers", "\"timestamp\"", "source_base_id"),
+      sumBefore("assignments", "created_at", "base_id"),
+      sumBefore("expenditures", "created_at", "base_id"),
+    ]);
+
+    const openingBalance = start
+      ? openPurchases + openTransfersIn - openTransfersOut - openAssigned - openExpended
+      : 0;
+
+    // --- Movement within the selected range ---
+    const [purchases, transfersIn, transfersOut, assigned, expended] = await Promise.all([
+      sumInRange("purchases", "purchase_date", "base_id"),
+      sumInRange("transfers", "\"timestamp\"", "destination_base_id"),
+      sumInRange("transfers", "\"timestamp\"", "source_base_id"),
+      sumInRange("assignments", "created_at", "base_id"),
+      sumInRange("expenditures", "created_at", "base_id"),
+    ]);
+
+    const netMovement = purchases + transfersIn - transfersOut;
+    const closingBalance = openingBalance + netMovement - assigned - expended;
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        openingBalance,
+        purchases,
+        transfersIn,
+        transfersOut,
+        netMovement,
+        assigned,
+        expended,
+        closingBalance,
+      },
+    });
+  } catch (error) {
+    console.error("Get dashboard metrics error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to compute dashboard metrics",
+      error: error.message,
+    });
+  }
+};
+
 /* GET DASHBOARD SUMMARY */
 
 export const getDashboardSummary = async (req, res) => {
