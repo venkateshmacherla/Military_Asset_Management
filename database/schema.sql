@@ -36,26 +36,20 @@ BEGIN
         );
     END IF;
 
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_type WHERE typname = 'audit_action'
-    ) THEN
-        CREATE TYPE audit_action AS ENUM (
-            'PURCHASE',
-            'TRANSFER',
-            'ASSIGNMENT',
-            'EXPENDITURE'
-        );
-    END IF;
 END
 $$;
+
+-- NOTE: audit_logs.action is intentionally VARCHAR, not an enum. The
+-- application logs a broader set of action labels than the original four
+-- (e.g. INVENTORY_ADDED, ASSIGNMENT_UPDATED, ASSIGNMENT_DELETED) and a
+-- narrow enum would reject those inserts with a Postgres error. A CHECK
+-- constraint isn't used either, since new action labels are expected to be
+-- added as the API grows.
 
 
 -- 2. BASES
 
-CREATE TABLE IF NOT EXISTS bases (
-    id SERIAL PRIMARY KEY,
-
-    name VARCHAR(100) NOT NULL,
+    name VARCHAR(100) NOT NULL UNIQUE,
 
     location VARCHAR(150) NOT NULL,
 
@@ -91,10 +85,7 @@ ON users(role);
 
 -- 4. EQUIPMENT TYPES
 
-CREATE TABLE IF NOT EXISTS equipment_types (
-    id SERIAL PRIMARY KEY,
-
-    name VARCHAR(100) NOT NULL,
+    name VARCHAR(100) NOT NULL UNIQUE,
 
     category equipment_category NOT NULL,
 
@@ -296,7 +287,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
         REFERENCES users(id)
         ON DELETE SET NULL,
 
-    action audit_action NOT NULL,
+    action VARCHAR(50) NOT NULL,
 
     details TEXT NOT NULL,
 
