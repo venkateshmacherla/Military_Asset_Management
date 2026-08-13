@@ -1,11 +1,17 @@
 import pool from "../config/db.js";
 
+// Moves stock between bases atomically: validates the source has enough
+// quantity, decrements source, upserts destination, logs the transfer and
+// audit entry — all inside one transaction. Previously this only inserted
+// a transfers row without ever touching the assets table, so a "transfer"
+// never actually moved any inventory and could be created with no stock
+// check at all.
 export const createTransfer = async (req, res) => {
   const client = await pool.connect();
 
   try {
     const { sourceBaseId, destinationBaseId, equipmentTypeId, quantity } =
-      req.body;
+      req.body || {};
 
     if (!sourceBaseId || !destinationBaseId || !equipmentTypeId || !quantity) {
       return res.status(400).json({
@@ -14,7 +20,7 @@ export const createTransfer = async (req, res) => {
       });
     }
 
-    if (sourceBaseId === destinationBaseId) {
+    if (Number(sourceBaseId) === Number(destinationBaseId)) {
       return res.status(400).json({
         success: false,
         message: "Source and destination bases must be different",
@@ -30,6 +36,60 @@ export const createTransfer = async (req, res) => {
 
     await client.query("BEGIN");
 
+    // Lock the source asset row so concurrent transfers can't both pass
+    // the stock check against the same starting quantity.
+    const sourceAssetResult = await client.query(
+      `
+      SELECT id, quantity
+      FROM assets
+      WHERE base_id = $1
+        AND equipment_type_id = $2
+      FOR UPDATE
+      `,
+      [sourceBaseId, equipmentTypeId],
+    );
+
+    if (sourceAssetResult.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({
+        success: false,
+        message: "Source base has no inventory of this equipment type",
+      });
+    }
+
+    const sourceAsset = sourceAssetResult.rows[0];
+
+    if (Number(sourceAsset.quantity) < Number(quantity)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({
+        success: false,
+        message: `Insufficient stock at source base: available ${sourceAsset.quantity}, requested ${quantity}.`,
+      });
+    }
+
+    // Decrement source.
+    await client.query(
+      `
+      UPDATE assets
+      SET quantity = quantity - $1, updated_at = CURRENT_TIMESTAMP
+      WHERE id = $2
+      `,
+      [quantity, sourceAsset.id],
+    );
+
+    // Increment (or create) destination.
+    await client.query(
+      `
+      INSERT INTO assets (base_id, equipment_type_id, quantity)
+      VALUES ($1, $2, $3)
+      ON CONFLICT (base_id, equipment_type_id)
+      DO UPDATE SET
+        quantity = assets.quantity + EXCLUDED.quantity,
+        updated_at = CURRENT_TIMESTAMP
+      `,
+      [destinationBaseId, equipmentTypeId, quantity],
+    );
+
     const transferResult = await client.query(
       `
       INSERT INTO transfers (
@@ -37,36 +97,25 @@ export const createTransfer = async (req, res) => {
         destination_base_id,
         equipment_type_id,
         quantity,
+        status,
         initiated_by
       )
-      VALUES ($1, $2, $3, $4, $5)
+      VALUES ($1, $2, $3, $4, 'COMPLETED', $5)
       RETURNING *
       `,
-      [
-        sourceBaseId,
-        destinationBaseId,
-        equipmentTypeId,
-        Number(quantity),
-        req.user?.id || null,
-      ],
+      [sourceBaseId, destinationBaseId, equipmentTypeId, Number(quantity), req.user.id],
     );
 
-    if (req.user?.id) {
-      await client.query(
-        `
-        INSERT INTO audit_logs (
-          user_id,
-          action,
-          details
-        )
-        VALUES ($1, 'TRANSFER', $2)
-        `,
-        [
-          req.user.id,
-          `Transferred ${quantity} items from Base ${sourceBaseId} to Base ${destinationBaseId}`,
-        ],
-      );
-    }
+    await client.query(
+      `
+      INSERT INTO audit_logs (user_id, action, details)
+      VALUES ($1, 'TRANSFER', $2)
+      `,
+      [
+        req.user.id,
+        `Transferred ${quantity} items from Base ${sourceBaseId} to Base ${destinationBaseId}`,
+      ],
+    );
 
     await client.query("COMMIT");
 
