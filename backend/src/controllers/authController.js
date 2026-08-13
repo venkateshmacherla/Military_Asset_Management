@@ -81,3 +81,52 @@ export const login = async (req, res) => {
     });
   }
 };
+
+// Returns the currently authenticated user, re-derived from the DB rather
+// than trusted from the JWT alone (so role/base changes take effect without
+// requiring the user to log in again).
+export const getMe = async (req, res) => {
+  try {
+    const result = await pool.query(
+      `
+      SELECT
+        u.id,
+        u.username,
+        u.role,
+        u.base_id,
+        b.name AS base_name
+      FROM users u
+      LEFT JOIN bases b ON u.base_id = b.id
+      WHERE u.id = $1
+      `,
+      [req.user.id],
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    const user = result.rows[0];
+
+    return res.status(200).json({
+      success: true,
+      user: {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        baseId: user.base_id,
+        baseName: user.base_name,
+      },
+    });
+  } catch (error) {
+    console.error("Get current user error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
