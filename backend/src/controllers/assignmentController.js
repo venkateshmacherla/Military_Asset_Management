@@ -13,8 +13,8 @@ export const getAssignments = async (req, res) => {
         et.category,
         a.quantity,
         a.assigned_to,
-        a.created_by,
-        u.username AS created_by_username,
+        a.assigned_by,
+        u.username AS assigned_by_username,
         a.created_at
       FROM assignments a
       INNER JOIN bases b
@@ -22,7 +22,7 @@ export const getAssignments = async (req, res) => {
       INNER JOIN equipment_types et
         ON a.equipment_type_id = et.id
       LEFT JOIN users u
-        ON a.created_by = u.id
+        ON a.assigned_by = u.id
       ORDER BY a.created_at DESC
     `);
 
@@ -57,8 +57,8 @@ export const getAssignmentById = async (req, res) => {
         et.category,
         a.quantity,
         a.assigned_to,
-        a.created_by,
-        u.username AS created_by_username,
+        a.assigned_by,
+        u.username AS assigned_by_username,
         a.created_at
       FROM assignments a
       INNER JOIN bases b
@@ -66,7 +66,7 @@ export const getAssignmentById = async (req, res) => {
       INNER JOIN equipment_types et
         ON a.equipment_type_id = et.id
       LEFT JOIN users u
-        ON a.created_by = u.id
+        ON a.assigned_by = u.id
       WHERE a.id = $1
       `,
       [id],
@@ -166,7 +166,7 @@ export const createAssignment = async (req, res) => {
         equipment_type_id,
         quantity,
         assigned_to,
-        created_by
+        assigned_by
       )
       VALUES ($1, $2, $3, $4, $5)
       RETURNING *

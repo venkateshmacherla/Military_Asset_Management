@@ -13,8 +13,8 @@ export const getExpenditures = async (req, res) => {
         et.category,
         e.quantity,
         e.reason,
-        e.created_by,
-        u.username AS created_by_username,
+        e.recorded_by,
+        u.username AS recorded_by_username,
         e.created_at
       FROM expenditures e
       INNER JOIN bases b
@@ -22,7 +22,7 @@ export const getExpenditures = async (req, res) => {
       INNER JOIN equipment_types et
         ON e.equipment_type_id = et.id
       LEFT JOIN users u
-        ON e.created_by = u.id
+        ON e.recorded_by = u.id
       ORDER BY e.created_at DESC
     `);
 
@@ -57,8 +57,8 @@ export const getExpenditureById = async (req, res) => {
         et.category,
         e.quantity,
         e.reason,
-        e.created_by,
-        u.username AS created_by_username,
+        e.recorded_by,
+        u.username AS recorded_by_username,
         e.created_at
       FROM expenditures e
       INNER JOIN bases b
@@ -66,7 +66,7 @@ export const getExpenditureById = async (req, res) => {
       INNER JOIN equipment_types et
         ON e.equipment_type_id = et.id
       LEFT JOIN users u
-        ON e.created_by = u.id
+        ON e.recorded_by = u.id
       WHERE e.id = $1
       `,
       [id],
@@ -165,7 +165,7 @@ export const createExpenditure = async (req, res) => {
         equipment_type_id,
         quantity,
         reason,
-        created_by
+        recorded_by
       )
       VALUES ($1, $2, $3, $4, $5)
       RETURNING *
