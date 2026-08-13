@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 
+import Header from "../components/Header";
 import { createPurchase, getPurchases } from "../services/purchaseService";
+import { getBases } from "../services/baseService";
+import { getEquipmentTypes } from "../services/equipmentService";
 
 const Purchases = () => {
   const [purchases, setPurchases] = useState([]);
+  const [bases, setBases] = useState([]);
+  const [equipmentTypes, setEquipmentTypes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -16,24 +21,36 @@ const Purchases = () => {
     purchaseDate: "",
   });
 
+  // Hoisted so both the initial load and the post-submit refresh can call it
+  // (previously this was declared inside useEffect, so calling it from
+  // handleSubmit threw a ReferenceError on every purchase).
+  const loadPurchases = async () => {
+    const response = await getPurchases();
+    setPurchases(response?.data || []);
+  };
+
   useEffect(() => {
-    const loadPurchases = async () => {
+    const loadAll = async () => {
       try {
         setLoading(true);
 
-        const response = await getPurchases();
+        const [purchasesRes, basesRes, equipmentRes] = await Promise.all([
+          getPurchases(),
+          getBases(),
+          getEquipmentTypes(),
+        ]);
 
-        setPurchases(response?.data || []);
-      } catch (error) {
-        console.error("Failed to load purchases:", error);
-
-        setError(error?.response?.data?.message || "Failed to load purchases");
+        setPurchases(purchasesRes?.data || []);
+        setBases(basesRes?.data || []);
+        setEquipmentTypes(equipmentRes?.data || []);
+      } catch (err) {
+        setError(err?.response?.data?.message || "Failed to load purchases");
       } finally {
         setLoading(false);
       }
     };
 
-    loadPurchases();
+    loadAll();
   }, []);
 
   const handleChange = (event) => {
@@ -75,20 +92,21 @@ const Purchases = () => {
         purchaseDate: "",
       });
 
-      // eslint-disable-next-line no-undef
       await loadPurchases();
-    } catch (error) {
-      console.error("Purchase error:", error);
+    } catch (err) {
+      console.error("Purchase error:", err);
 
-      setError(error?.response?.data?.message || "Failed to create purchase.");
+      setError(err?.response?.data?.message || "Failed to create purchase.");
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 p-6">
-      <div className="mx-auto max-w-7xl">
+    <div className="min-h-screen bg-slate-100">
+      <Header />
+
+      <main className="mx-auto max-w-7xl px-6 py-8">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-slate-900">Purchases</h1>
 
@@ -120,34 +138,42 @@ const Purchases = () => {
           >
             <div>
               <label className="mb-2 block text-sm font-medium text-slate-700">
-                Base ID
+                Base
               </label>
 
-              <input
+              <select
                 name="baseId"
-                type="number"
-                min="1"
                 value={formData.baseId}
                 onChange={handleChange}
-                placeholder="1"
                 className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-slate-900"
-              />
+              >
+                <option value="">Select base</option>
+                {bases.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
               <label className="mb-2 block text-sm font-medium text-slate-700">
-                Equipment Type ID
+                Equipment Type
               </label>
 
-              <input
+              <select
                 name="equipmentTypeId"
-                type="number"
-                min="1"
                 value={formData.equipmentTypeId}
                 onChange={handleChange}
-                placeholder="1"
                 className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-slate-900"
-              />
+              >
+                <option value="">Select equipment</option>
+                {equipmentTypes.map((eq) => (
+                  <option key={eq.id} value={eq.id}>
+                    {eq.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -242,7 +268,7 @@ const Purchases = () => {
             </div>
           )}
         </div>
-      </div>
+      </main>
     </div>
   );
 };

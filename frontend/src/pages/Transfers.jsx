@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
 
+import Header from "../components/Header";
 import { createTransfer, getTransfers } from "../services/transferService";
+import { getBases } from "../services/baseService";
+import { getEquipmentTypes } from "../services/equipmentService";
 
 const Transfers = () => {
   const [transfers, setTransfers] = useState([]);
+  const [bases, setBases] = useState([]);
+  const [equipmentTypes, setEquipmentTypes] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -16,25 +22,32 @@ const Transfers = () => {
   });
 
   const loadTransfers = async () => {
-    try {
-      const response = await getTransfers();
-      setTransfers(response?.data || []);
-    } catch (error) {
-      setError(error?.response?.data?.message || "Failed to load transfers");
-    }
+    const response = await getTransfers();
+    setTransfers(response?.data || []);
   };
 
   useEffect(() => {
-    const fetchTransfers = async () => {
+    const loadAll = async () => {
       try {
-        const response = await getTransfers();
-        setTransfers(response?.data || []);
-      } catch (error) {
-        setError(error?.response?.data?.message || "Failed to load transfers");
+        setLoading(true);
+
+        const [transfersRes, basesRes, equipmentRes] = await Promise.all([
+          getTransfers(),
+          getBases(),
+          getEquipmentTypes(),
+        ]);
+
+        setTransfers(transfersRes?.data || []);
+        setBases(basesRes?.data || []);
+        setEquipmentTypes(equipmentRes?.data || []);
+      } catch (err) {
+        setError(err?.response?.data?.message || "Failed to load transfers");
+      } finally {
+        setLoading(false);
       }
     };
 
-    fetchTransfers();
+    loadAll();
   }, []);
 
   const handleChange = (event) => {
@@ -49,6 +62,11 @@ const Transfers = () => {
 
     setError("");
     setSuccess("");
+
+    if (formData.sourceBaseId === formData.destinationBaseId) {
+      setError("Source and destination bases must be different.");
+      return;
+    }
 
     try {
       setSaving(true);
@@ -70,20 +88,24 @@ const Transfers = () => {
       });
 
       await loadTransfers();
-    } catch (error) {
-      setError(error?.response?.data?.message || "Transfer failed");
+    } catch (err) {
+      setError(err?.response?.data?.message || "Transfer failed");
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 p-6">
-      <div className="mx-auto max-w-7xl">
+    <div className="min-h-screen bg-slate-100">
+      <Header />
+
+      <main className="mx-auto max-w-7xl px-6 py-8">
         <h1 className="text-2xl font-bold text-slate-900">Transfers</h1>
 
         <p className="mt-1 mb-6 text-sm text-slate-500">
-          Manage asset movement between military bases.
+          Manage asset movement between military bases. Stock is validated
+          against the source base's current inventory before the transfer
+          is committed.
         </p>
 
         {error && (
@@ -105,35 +127,49 @@ const Transfers = () => {
             onSubmit={handleSubmit}
             className="grid grid-cols-1 gap-4 md:grid-cols-4"
           >
-            <input
+            <select
               name="sourceBaseId"
-              type="number"
-              min="1"
-              placeholder="Source Base ID"
               value={formData.sourceBaseId}
               onChange={handleChange}
               className="rounded-lg border border-slate-300 px-4 py-3"
-            />
+            >
+              <option value="">Source base</option>
+              {bases.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
 
-            <input
+            <select
               name="destinationBaseId"
-              type="number"
-              min="1"
-              placeholder="Destination Base ID"
               value={formData.destinationBaseId}
               onChange={handleChange}
               className="rounded-lg border border-slate-300 px-4 py-3"
-            />
+            >
+              <option value="">Destination base</option>
+              {bases
+                .filter((b) => String(b.id) !== formData.sourceBaseId)
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+            </select>
 
-            <input
+            <select
               name="equipmentTypeId"
-              type="number"
-              min="1"
-              placeholder="Equipment Type ID"
               value={formData.equipmentTypeId}
               onChange={handleChange}
               className="rounded-lg border border-slate-300 px-4 py-3"
-            />
+            >
+              <option value="">Equipment type</option>
+              {equipmentTypes.map((eq) => (
+                <option key={eq.id} value={eq.id}>
+                  {eq.name}
+                </option>
+              ))}
+            </select>
 
             <input
               name="quantity"
@@ -158,42 +194,48 @@ const Transfers = () => {
         <div className="rounded-xl bg-white p-6 shadow-sm">
           <h2 className="mb-5 text-lg font-semibold">Transfer History</h2>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b">
-                  <th className="px-4 py-3">ID</th>
-                  <th className="px-4 py-3">From</th>
-                  <th className="px-4 py-3">To</th>
-                  <th className="px-4 py-3">Equipment</th>
-                  <th className="px-4 py-3">Quantity</th>
-                  <th className="px-4 py-3">Status</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {transfers.map((transfer) => (
-                  <tr key={transfer.id} className="border-b border-slate-100">
-                    <td className="px-4 py-3">{transfer.id}</td>
-
-                    <td className="px-4 py-3">{transfer.source_base}</td>
-
-                    <td className="px-4 py-3">{transfer.destination_base}</td>
-
-                    <td className="px-4 py-3">{transfer.equipment_name}</td>
-
-                    <td className="px-4 py-3 font-semibold">
-                      {transfer.quantity}
-                    </td>
-
-                    <td className="px-4 py-3">{transfer.status}</td>
+          {loading ? (
+            <p className="text-sm text-slate-500">Loading transfers...</p>
+          ) : transfers.length === 0 ? (
+            <p className="text-sm text-slate-500">No transfers recorded yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b">
+                    <th className="px-4 py-3">ID</th>
+                    <th className="px-4 py-3">From</th>
+                    <th className="px-4 py-3">To</th>
+                    <th className="px-4 py-3">Equipment</th>
+                    <th className="px-4 py-3">Quantity</th>
+                    <th className="px-4 py-3">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+
+                <tbody>
+                  {transfers.map((transfer) => (
+                    <tr key={transfer.id} className="border-b border-slate-100">
+                      <td className="px-4 py-3">{transfer.id}</td>
+
+                      <td className="px-4 py-3">{transfer.source_base}</td>
+
+                      <td className="px-4 py-3">{transfer.destination_base}</td>
+
+                      <td className="px-4 py-3">{transfer.equipment_name}</td>
+
+                      <td className="px-4 py-3 font-semibold">
+                        {transfer.quantity}
+                      </td>
+
+                      <td className="px-4 py-3">{transfer.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
-      </div>
+      </main>
     </div>
   );
 };
